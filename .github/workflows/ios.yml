@@ -1,23 +1,19 @@
 name: Panels iOS
 
-# The app is a 32-bit iOS 9 binary: clang targeting armv7-apple-ios, an
-# iPhoneOS SDK, and ldid. Theos ships a Linux toolchain for exactly that, so the
-# build runs on a normal ubuntu runner — no Mac, no Xcode, no macOS queue.
+# The app is armv7/iOS 9: clang targeting armv7-apple-ios, the iPhoneOS SDK and
+# ldid, none of which a normal Linux box has. theos' Linux toolchain supplies the
+# two compilers and ldid, so this runs on ubuntu-latest - the macOS runners this
+# account has never assigned a machine to.
 
 on:
   push:
     branches: ["**"]
   workflow_dispatch:
 
-# Only the newest commit matters while the build is being worked out.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -25,10 +21,20 @@ jobs:
         run: |
           set -eux
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            clang lld make perl git curl xz-utils zip unzip dpkg-dev fakeroot rsync
-          clang --version | head -2
+          sudo apt-get install -y --no-install-recommends make zip rsync python3 xz-utils
+          python3 --version
           dpkg-deb --version | head -1
+
+      # The elucubratus clang and ld are built against libtinfo.so.5, which no
+      # current Ubuntu ships. Without it they die with a loader error.
+      - name: libtinfo5 for the cross toolchain
+        run: |
+          set -eux
+          curl -fsSL -o /tmp/libtinfo5.deb \
+            https://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.2-0ubuntu2_amd64.deb
+          dpkg -x /tmp/libtinfo5.deb /tmp/tinfo5
+          test -f /tmp/tinfo5/lib/x86_64-linux-gnu/libtinfo.so.5
+          echo "LD_LIBRARY_PATH=/tmp/tinfo5/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
 
       - name: Theos
         run: |
@@ -36,57 +42,56 @@ jobs:
           git clone --depth 1 --recursive https://github.com/theos/theos.git "$HOME/theos"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
-      # Theos looks for the cross compiler in $THEOS/toolchain/linux/iphone.
       - name: Linux iOS toolchain
         run: |
           set -eux
           curl -fsSL -o /tmp/toolchain.tar.lzma \
             https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma
-          mkdir -p /tmp/toolchain "$HOME/theos/toolchain/linux/iphone"
-          unlzma -c /tmp/toolchain.tar.lzma | tar -xf - -C /tmp/toolchain
-          inner=$(find /tmp/toolchain -maxdepth 2 -type d -name bin -printf '%h\n' | head -1)
-          test -n "$inner"
-          cp -a "$inner/." "$HOME/theos/toolchain/linux/iphone/"
-          "$HOME/theos/toolchain/linux/iphone/bin/clang" --version | head -2
-          ls "$HOME/theos/toolchain/linux/iphone/bin" | head -30
+          xz -dc /tmp/toolchain.tar.lzma | tar -x -C /tmp
+          mkdir -p "$THEOS/toolchain/linux"
+          rm -rf "$THEOS/toolchain/linux/iphone"
+          mv /tmp/ios-arm64e-clang-toolchain "$THEOS/toolchain/linux/iphone"
+          "$THEOS/toolchain/linux/iphone/bin/clang" --version | head -2
+          "$THEOS/toolchain/linux/iphone/bin/ldid" -h 2>&1 | head -2 || true
 
-      - name: iOS SDK
+      - name: iOS 9.3 SDK
         run: |
           set -eux
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$HOME/theos-sdks"
-          git -C "$HOME/theos-sdks" sparse-checkout set iPhoneOS9.3.sdk
-          mkdir -p "$HOME/theos/sdks"
-          cp -R "$HOME/theos-sdks/iPhoneOS9.3.sdk" "$HOME/theos/sdks/"
-          ls "$HOME/theos/sdks"
+          git clone --depth 1 https://github.com/theos/sdks.git "$HOME/theos-sdks"
+          mkdir -p "$THEOS/sdks"
+          cp -R "$HOME/theos-sdks/iPhoneOS9.3.sdk" "$THEOS/sdks/"
+          ls "$THEOS/sdks"
 
-      # The web client is embedded before make reads the Makefile, so the source
-      # wildcard sees WebAssets.m on the first build.
-      - name: Embed the web client
+      # The stub SDK has no armv7 slice of a handful of the libraries libSystem
+      # re-exports, so the link fails on /usr/lib/system/liblaunch.dylib. Empty
+      # dylibs stand in for exactly those; see the script for the details.
+      - name: Stub libraries the SDK leaves out
         run: |
           set -eux
-          cd ios
-          python3 tools/embed_web.py ../web/public Panels/WebAssets.m
-          wc -c Panels/WebAssets.m
+          python3 ios/tools/fill-sdk-stubs.py \
+            "$THEOS/sdks/iPhoneOS9.3.sdk" "$THEOS/toolchain/linux/iphone/bin"
 
-      - name: Build the app and the .deb
-        run: |
-          set -eux
-          cd ios
-          chmod +x layout/DEBIAN/postinst
-          make package FINALPACKAGE=1
-          ls -l packages
-          find .theos/_/Applications -maxdepth 2
-
-      - name: Pack the .ipa
+      - name: Build
         run: |
           set -eux
           cd ios
-          rm -rf .theos/ipa
-          mkdir -p .theos/ipa/Payload
-          cp -R .theos/_/Applications/Panels.app .theos/ipa/Payload/
-          (cd .theos/ipa && zip -qry ../Panels.ipa Payload)
-          cp .theos/Panels.ipa Panels.ipa
-          ls -l Panels.ipa
+          make package FINALPACKAGE=1 > /tmp/build.log 2>&1 || {
+            echo "---- build failed ----"
+            grep -nE 'error:|ld: |Undefined|terminate|assert' /tmp/build.log | head -40
+            tail -40 /tmp/build.log
+            exit 1
+          }
+          tail -6 /tmp/build.log
+          ls -l packages Panels.ipa
+
+      - name: Check the package
+        run: |
+          set -eux
+          cd ios
+          dpkg-deb -c packages/*.deb
+          test -f .theos/_/Applications/Panels.app/Info.plist
+          file .theos/_/Applications/Panels.app/Panels
+          unzip -l Panels.ipa
 
       - uses: actions/upload-artifact@v4
         with:

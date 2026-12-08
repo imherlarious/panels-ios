@@ -1,6 +1,5 @@
 # Panels — the native iOS 9 app.
 #
-#   python3 tools/embed_web.py ../web/public Panels/WebAssets.m
 #   make package        # build Panels.app and com.panels.readerapp_*_iphoneos-arm.deb
 #   make package FINALPACKAGE=1
 #
@@ -10,7 +9,13 @@
 # "no 32-bit" rule does not apply.
 
 TARGET := iphone:clang:9.3:9.0
-ARCHS := armv7 armv7s arm64
+# The iPad 2 is armv7 (A5). armv7s buys nothing on this device and the 9.3 SDK's
+# stubs have no armv7s slice of every system library, so armv7 is the whole list.
+ARCHS := armv7
+
+# Thumb code makes the armv7 linker fail to build a branch stub for imported
+# Objective-C symbols ("armv7 has no pc-rel bx thumb instruction"); ARM code
+# links cleanly and an iPad 2 does not notice the size difference.
 
 include $(THEOS)/makefiles/common.mk
 
@@ -19,13 +24,14 @@ APPLICATION_NAME := Panels
 Panels_FILES := $(wildcard Panels/*.m)
 Panels_FRAMEWORKS := Foundation UIKit CoreGraphics QuartzCore ImageIO QuickLook
 Panels_LIBRARIES := z
-Panels_CFLAGS := -fobjc-arc -Wno-deprecated-declarations
-Panels_CODESIGN_FLAGS := -SEntitlements.plist
+Panels_CFLAGS := -fobjc-arc -Wno-deprecated-declarations -marm
+# Linux is case sensitive: the file is entitlements.plist.
+Panels_CODESIGN_FLAGS := -Sentitlements.plist
 Panels_INSTALL_PATH := /Applications
-
 # theos resolves resource paths from the project directory (ios/) and rsync keeps
-# the basename, so these land at Panels.app/Icon.png and Icon@2x.png.
-Panels_RESOURCE_FILES = $(THEOS_PROJECT_DIR)/Panels/Icon.png $(THEOS_PROJECT_DIR)/Panels/Icon@2x.png
+# the basename, so these land at Panels.app/Icon.png and Icon@2x.png. Info.plist
+# only gets into the bundle this way: theos copies the file list, not Panels/.
+Panels_RESOURCE_FILES = $(THEOS_PROJECT_DIR)/Panels/Icon.png $(THEOS_PROJECT_DIR)/Panels/Icon@2x.png $(THEOS_PROJECT_DIR)/Panels/Info.plist
 
 include $(THEOS_MAKE_PATH)/application.mk
 
@@ -48,5 +54,5 @@ after-package::
 	@rm -rf .theos/ipa && mkdir -p .theos/ipa/Payload
 	@cp -R .theos/_/Applications/Panels.app .theos/ipa/Payload/
 	@cd .theos/ipa && zip -qry ../Panels.ipa Payload
-	@cp .theos/Panels.ipa Panels.ipa
+	@cp .theos/Panels.ipa ../Panels.ipa
 	@echo "    Panels.ipa"
