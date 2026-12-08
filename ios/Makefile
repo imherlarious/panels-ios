@@ -53,11 +53,11 @@ before-all::
 after-clean::
 	@rm -f Panels/WebAssets.m
 
-# `make package` should leave an .ipa next to the .deb, for the sideload path.
+# `make package` leaves an .ipa beside the .deb, for the sideload path.
 after-package::
 	@echo "==> packaging an IPA"
 	@rm -rf .theos/ipa && mkdir -p .theos/ipa/Payload
 	@cp -R .theos/_/Applications/Panels.app .theos/ipa/Payload/
 	@cd .theos/ipa && zip -qry ../Panels.ipa Payload
-	@cp .theos/Panels.ipa ../Panels.ipa
+	@cp .theos/Panels.ipa Panels.ipa
 	@echo "    Panels.ipa"
