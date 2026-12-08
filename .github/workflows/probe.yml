@@ -1,0 +1,24 @@
+name: Toolchain probe
+
+on:
+  push:
+    paths: ["probe/**"]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What is here
+        run: |
+          set -x
+          uname -a
+          clang --version || true
+          ld64.lld --version || true
+          which ld64.lld ld.lld llvm-objdump ldid || true
+          python3 --version
+          zip -v | head -2 || true
+          ls /usr/lib/llvm-*/bin 2>/dev/null | head -40 || true
