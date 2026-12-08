@@ -1,33 +1,34 @@
 name: Panels iOS
 
-# A 32-bit iOS 9 app cannot be built on a Linux box: it needs clang targeting
-# armv7-apple-ios, the iPhoneOS SDK, and ldid for signing. All three are on a
-# macOS runner, so the build happens here and the artifacts come back.
+# The app is a 32-bit iOS 9 binary: clang targeting armv7-apple-ios, an
+# iPhoneOS SDK, and ldid. Theos ships a Linux toolchain for exactly that, so the
+# build runs on a normal ubuntu runner — no Mac, no Xcode, no macOS queue.
 
 on:
   push:
     branches: ["**"]
   workflow_dispatch:
 
-# Only the newest commit matters while the build is being worked out; a new push
-# drops the older runs instead of leaving them in the macOS queue.
+# Only the newest commit matters while the build is being worked out.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: macos-13
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
-      - name: Toolchain
+      - name: Tools
         run: |
           set -eux
-          brew install ldid xz
-          xcodebuild -version
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld make perl git curl xz-utils zip unzip dpkg-dev fakeroot rsync
           clang --version | head -2
+          dpkg-deb --version | head -1
 
       - name: Theos
         run: |
@@ -35,13 +36,29 @@ jobs:
           git clone --depth 1 --recursive https://github.com/theos/theos.git "$HOME/theos"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
-      - name: iOS 9.3 SDK
+      # Theos looks for the cross compiler in $THEOS/toolchain/linux/iphone.
+      - name: Linux iOS toolchain
+        run: |
+          set -eux
+          curl -fsSL -o /tmp/toolchain.tar.lzma \
+            https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma
+          mkdir -p /tmp/toolchain "$HOME/theos/toolchain/linux/iphone"
+          unlzma -c /tmp/toolchain.tar.lzma | tar -xf - -C /tmp/toolchain
+          inner=$(find /tmp/toolchain -maxdepth 2 -type d -name bin -printf '%h\n' | head -1)
+          test -n "$inner"
+          cp -a "$inner/." "$HOME/theos/toolchain/linux/iphone/"
+          "$HOME/theos/toolchain/linux/iphone/bin/clang" --version | head -2
+
+      # 6.1 comes along because the 9.x SDKs' stub libraries are not always fat
+      # enough to link an armv7 binary against.
+      - name: iOS SDK
         run: |
           set -eux
           git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$HOME/theos-sdks"
-          git -C "$HOME/theos-sdks" sparse-checkout set iPhoneOS9.3.sdk
+          git -C "$HOME/theos-sdks" sparse-checkout set iPhoneOS9.3.sdk iPhoneOS6.1.sdk
           mkdir -p "$HOME/theos/sdks"
           cp -R "$HOME/theos-sdks/iPhoneOS9.3.sdk" "$HOME/theos/sdks/"
+          cp -R "$HOME/theos-sdks/iPhoneOS6.1.sdk" "$HOME/theos/sdks/"
           ls "$HOME/theos/sdks"
 
       # The web client is embedded before make reads the Makefile, so the source
