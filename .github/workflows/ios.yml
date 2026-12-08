@@ -48,17 +48,15 @@ jobs:
           test -n "$inner"
           cp -a "$inner/." "$HOME/theos/toolchain/linux/iphone/"
           "$HOME/theos/toolchain/linux/iphone/bin/clang" --version | head -2
+          ls "$HOME/theos/toolchain/linux/iphone/bin" | head -30
 
-      # 6.1 comes along because the 9.x SDKs' stub libraries are not always fat
-      # enough to link an armv7 binary against.
       - name: iOS SDK
         run: |
           set -eux
           git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$HOME/theos-sdks"
-          git -C "$HOME/theos-sdks" sparse-checkout set iPhoneOS9.3.sdk iPhoneOS6.1.sdk
+          git -C "$HOME/theos-sdks" sparse-checkout set iPhoneOS9.3.sdk
           mkdir -p "$HOME/theos/sdks"
           cp -R "$HOME/theos-sdks/iPhoneOS9.3.sdk" "$HOME/theos/sdks/"
-          cp -R "$HOME/theos-sdks/iPhoneOS6.1.sdk" "$HOME/theos/sdks/"
           ls "$HOME/theos/sdks"
 
       # The web client is embedded before make reads the Makefile, so the source
