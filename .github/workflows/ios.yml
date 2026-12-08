@@ -9,6 +9,12 @@ on:
     branches: ["**"]
   workflow_dispatch:
 
+# Only the newest commit matters while the build is being worked out; a new push
+# drops the older runs instead of leaving them in the macOS queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-13

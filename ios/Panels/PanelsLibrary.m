@@ -181,7 +181,7 @@ static NSData *PanelsThumbnail(NSData *data, CGFloat width) {
     NSString *root = [_root stringByStandardizingPath];
     NSString *path = rel.length == 0 ? root
         : [[root stringByAppendingPathComponent:rel] stringByStandardizingPath];
-    if (![path isEqualToString:root] && ![path hasPrefix:[root stringByAppendingString:@"/"]) {
+    if (![path isEqualToString:root] && ![path hasPrefix:[root stringByAppendingString:@"/"]]) {
         return nil;
     }
     if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
