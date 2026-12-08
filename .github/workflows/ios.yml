@@ -2,8 +2,11 @@ name: Panels iOS
 
 # The app is armv7/iOS 9: clang targeting armv7-apple-ios, the iPhoneOS SDK and
 # ldid, none of which a normal Linux box has. theos' Linux toolchain supplies the
-# two compilers and ldid, so this runs on ubuntu-latest - the macOS runners this
-# account has never assigned a machine to.
+# two compilers and ldid, so this runs on Linux - the macOS runners this account
+# has never assigned a machine to.
+#
+# 22.04, not ubuntu-latest: the toolchain is from 2017 and still wants
+# libtinfo.so.5 and libxml2.so.2, which 26.04 does not carry under those names.
 
 on:
   push:
@@ -12,7 +15,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -25,16 +28,20 @@ jobs:
           python3 --version
           dpkg-deb --version | head -1
 
-      # The elucubratus clang and ld are built against libtinfo.so.5, which no
-      # current Ubuntu ships. Without it they die with a loader error.
+      # The elucubratus clang and ld are built against libtinfo.so.5. 22.04 still
+      # packages it, but fall back to unpacking the last build of it if not.
       - name: libtinfo5 for the cross toolchain
         run: |
           set -eux
-          curl -fsSL -o /tmp/libtinfo5.deb \
-            https://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.2-0ubuntu2_amd64.deb
-          dpkg -x /tmp/libtinfo5.deb /tmp/tinfo5
-          test -f /tmp/tinfo5/lib/x86_64-linux-gnu/libtinfo.so.5
-          echo "LD_LIBRARY_PATH=/tmp/tinfo5/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+          if sudo apt-get install -y --no-install-recommends libtinfo5; then
+            echo "libtinfo5 from apt"
+          else
+            curl -fsSL -o /tmp/libtinfo5.deb \
+              https://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.2-0ubuntu2_amd64.deb
+            dpkg -x /tmp/libtinfo5.deb /tmp/tinfo5
+            echo "LD_LIBRARY_PATH=/tmp/tinfo5/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+          fi
+          ldconfig -p | grep tinfo || true
 
       - name: Theos
         run: |
@@ -51,8 +58,20 @@ jobs:
           mkdir -p "$THEOS/toolchain/linux"
           rm -rf "$THEOS/toolchain/linux/iphone"
           mv /tmp/ios-arm64e-clang-toolchain "$THEOS/toolchain/linux/iphone"
-          "$THEOS/toolchain/linux/iphone/bin/clang" --version | head -2
-          "$THEOS/toolchain/linux/iphone/bin/ldid" -h 2>&1 | head -2 || true
+
+      # A pipe would hide a loader failure, which is exactly what bit us on 26.04.
+      - name: Check the cross toolchain runs
+        run: |
+          set -eux
+          bin="$THEOS/toolchain/linux/iphone/bin"
+          if ! "$bin/clang" --version > /tmp/clang.txt 2>&1; then
+            cat /tmp/clang.txt
+            ldd "$bin/clang" || true
+            exit 1
+          fi
+          head -2 /tmp/clang.txt
+          "$bin/ld" -v 2>&1 | head -2 || true
+          "$bin/ldid" -h 2>&1 | head -2 || true
 
       - name: iOS 9.3 SDK
         run: |
