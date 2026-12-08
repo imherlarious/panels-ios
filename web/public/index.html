@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Panels</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Panels">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/style.css?v=1">
+</head>
+<body class="library">
+
+<header class="bar">
+  <div class="row">
+    <h1>Panels</h1>
+    <div class="shelves">
+      <button type="button" class="shelf" id="comics" data-shelf="0">Comics</button>
+      <button type="button" class="shelf" id="books" data-shelf="1">Books</button>
+    </div>
+  </div>
+  <div class="row search">
+    <input id="find" type="search" placeholder="Find a title" autocomplete="off"
+           autocorrect="off" autocapitalize="off" spellcheck="false">
+  </div>
+</header>
+
+<nav class="crumbs">
+  <button type="button" class="ghost hide" id="up">‹ Up</button>
+  <span id="crumb">Comics</span>
+</nav>
+
+<section class="rail hide" id="rail"></section>
+
+<div class="grid" id="grid"></div>
+
+<p class="empty hide" id="empty"></p>
+<p class="note hide" id="note"></p>
+
+<!-- bump the ?v= when these files change, so an iPad does not keep the old copy -->
+<script src="/static/lib.js?v=1"></script>
+</body>
+</html>

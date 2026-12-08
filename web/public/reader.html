@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Panels</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Panels">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/style.css?v=1">
+</head>
+<body class="reading">
+
+<div id="frame"><img id="page" alt=""></div>
+
+<header class="bar top hide" id="top">
+  <button type="button" id="back">‹ Library</button>
+  <span id="title" class="title"></span>
+  <button type="button" id="options">Options</button>
+</header>
+
+<footer class="bar bottom hide" id="bottom">
+  <div class="row">
+    <span id="label" class="label">Page 1</span>
+    <button type="button" id="next" class="ghost hide">Next ›</button>
+  </div>
+  <input id="slider" type="range" min="1" max="1" value="1">
+</footer>
+
+<div class="sheet hide" id="sheet">
+  <div class="sheet-inner">
+    <p class="sheet-title">Options</p>
+    <button type="button" class="option" id="opt-panels">Guided panel view</button>
+    <button type="button" class="option" id="opt-balloons">Zoom into balloons</button>
+    <button type="button" class="option" id="opt-rtl">Right to left</button>
+    <button type="button" class="option" id="opt-fit">Fit: whole page</button>
+    <button type="button" class="option" id="opt-goto">Go to page…</button>
+    <button type="button" class="option hide" id="opt-next">Next issue</button>
+    <button type="button" class="option close" id="opt-close">Done</button>
+  </div>
+</div>
+
+<p class="note hide" id="note"></p>
+
+<!-- bump the ?v= when these files change, so an iPad does not keep the old copy -->
+<script src="/static/reader.js?v=2"></script>
+</body>
+</html>
