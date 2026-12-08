@@ -44,6 +44,11 @@ include $(THEOS_MAKE_PATH)/application.mk
 before-all::
 	@echo "==> embedding the web client"
 	@python3 tools/embed_web.py ../web/public Panels/WebAssets.m
+# git can hold the maintainer script without its executable bit (a tree written
+# through the GitHub API does, because that API cannot set file modes), and
+# dpkg-deb refuses a postinst that is not executable. This has to happen before
+# theos stages layout/, hence before-all rather than before-package.
+	@chmod 0755 layout/DEBIAN/postinst
 
 after-clean::
 	@rm -f Panels/WebAssets.m

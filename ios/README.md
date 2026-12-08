@@ -32,26 +32,43 @@ which the device server also cannot do).
 
 The app is armv7 for iOS 9, built with clang and the iPhoneOS SDK directly — no
 `.xcodeproj`, and no Xcode "no 32-bit" rule to fight. [theos](https://theos.dev)
-drives it:
+drives it, and on Linux theos' own cross toolchain supplies clang, ld and ldid:
 
 ```bash
 git clone --recursive https://github.com/theos/theos.git ~/theos
-git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git ~/sdks
-git -C ~/sdks sparse-checkout set iPhoneOS9.3.sdk
-mkdir -p ~/theos/sdks && cp -R ~/sdks/iPhoneOS9.3.sdk ~/theos/sdks/
+git clone https://github.com/theos/sdks.git ~/sdks
+cp -R ~/sdks/iPhoneOS9.3.sdk ~/theos/sdks/
 export THEOS=~/theos
 
-cd ios
-python3 tools/embed_web.py ../web/public Panels/WebAssets.m
-make package FINALPACKAGE=1
+# the 2017 cross toolchain, for clang/ld/ldid on a Linux box
+curl -L -o /tmp/tc.tar.lzma \
+  https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma
+mkdir -p "$THEOS/toolchain/linux"
+tar -xf /tmp/tc.tar.lzma -C /tmp
+mv /tmp/ios-arm64e-clang-toolchain "$THEOS/toolchain/linux/iphone"
+
+python3 ios/tools/fill-sdk-stubs.py "$THEOS/sdks/iPhoneOS9.3.sdk" "$THEOS/toolchain/linux/iphone/bin"
+cd ios && make package FINALPACKAGE=1
 ```
 
 That writes `packages/com.panels.readerapp_2.0.0_iphoneos-arm.deb` and, from the
 same build, `Panels.ipa`.
 
-CI does exactly this on a macOS runner — `.github/workflows/ios.yml` — and
-publishes both files as the `Panels-ios` artifact. That is the intended way to
-build it without a Mac.
+Two things about that toolchain are worth knowing, because they are why the build
+has extra steps the usual theos project does not:
+
+- it wants `libtinfo.so.5`, which current Ubuntu does not ship (on Ubuntu 22.04,
+  `apt install libtinfo5`); and
+- theos' stub SDK has no armv7 slice of `liblaunch`, one of the libraries
+  `libSystem` re-exports, so `ld` stops with *file not found:
+  /usr/lib/system/liblaunch.dylib*. `ios/tools/fill-sdk-stubs.py` builds an empty
+  armv7 dylib for every re-export the SDK leaves out. Nothing of it goes into the
+  app; the device has the real library.
+
+CI does exactly this — `.github/workflows/ios.yml` — on `ubuntu-22.04` and
+publishes both files as the `Panels-ios` artifact on the run's page:
+<https://github.com/imherlarious/panels-ios/actions>. That is the way to build it
+without a Mac; no macOS runner is involved.
 
 ## Install on the iPad
 
@@ -100,10 +117,23 @@ If the folders are missing the app creates them on first launch.
 | `Panels/PanelsURLProtocol.m` | `panels://` routes, the same API the server speaks |
 | `Panels/BrowserViewController.m` | the web view, and QuickLook for PDFs |
 | `tools/embed_web.py` | turns `../web/public` into `Panels/WebAssets.m` at build time |
+| `tools/fill-sdk-stubs.py` | empty dylibs for the libraries the stub SDK leaves out |
 | `entitlements.plist` | what `ldid` signs in |
 | `control`, `layout/DEBIAN/postinst` | the Cydia package around the app |
 
 ## Status
 
-Written against the iOS 9 SDK and built by the workflow; what it does on a real
-iPad 2 is still to be seen on the device.
+It compiles and packages from a clean clone on Linux, and that is checked end to
+end: the binary is a Mach-O armv7 executable, the bundle carries `Info.plist`,
+both icons and the embedded web client, `ldid` signs it with the two entitlements
+in `entitlements.plist`, and the `.deb` installs `Applications/Panels.app` with an
+executable `postinst`. The `.ipa` holds the same bundle under `Payload/`.
+
+What is **not** verified: nothing here has been run on an iPad. Whether SpringBoard
+accepts the ldid signature without AppSync, whether the web view paints at all,
+whether the ZIP reader finds a real `.cbz`, whether QuickLook opens a PDF and how
+fast any of it is on an A5 are all unverified until it is installed on the device.
+If it installs and then bounces or shows a blank page, the first things to look at
+are the signature (Filza, or `ldid -e`), the app's crash log in
+`/var/mobile/Library/Logs/CrashReporter`, and whether
+`/var/mobile/Documents/Panels` exists.
