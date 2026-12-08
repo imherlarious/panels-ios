@@ -23,31 +23,18 @@ jobs:
       - name: Tools
         run: |
           set -eux
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends make zip rsync python3 xz-utils
+          sudo apt-get -qq update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y \
+            make zip rsync python3 xz-utils libtinfo5 > /dev/null
           python3 --version
-          dpkg-deb --version | head -1
-
-      # The elucubratus clang and ld are built against libtinfo.so.5. 22.04 still
-      # packages it, but fall back to unpacking the last build of it if not.
-      - name: libtinfo5 for the cross toolchain
-        run: |
-          set -eux
-          if sudo apt-get install -y --no-install-recommends libtinfo5; then
-            echo "libtinfo5 from apt"
-          else
-            curl -fsSL -o /tmp/libtinfo5.deb \
-              https://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.2-0ubuntu2_amd64.deb
-            dpkg -x /tmp/libtinfo5.deb /tmp/tinfo5
-            echo "LD_LIBRARY_PATH=/tmp/tinfo5/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
-          fi
-          ldconfig -p | grep tinfo || true
 
       - name: Theos
         run: |
           set -eux
-          git clone --depth 1 --recursive https://github.com/theos/theos.git "$HOME/theos"
+          git -c advice.detachedHead=false clone -q --depth 1 --recursive \
+            https://github.com/theos/theos.git "$HOME/theos" > /dev/null 2>&1
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          test -f "$HOME/theos/makefiles/common.mk"
 
       - name: Linux iOS toolchain
         run: |
@@ -59,7 +46,7 @@ jobs:
           rm -rf "$THEOS/toolchain/linux/iphone"
           mv /tmp/ios-arm64e-clang-toolchain "$THEOS/toolchain/linux/iphone"
 
-      # A pipe would hide a loader failure, which is exactly what bit us on 26.04.
+      # A pipe would hide a loader failure, which is what bit us on 26.04.
       - name: Check the cross toolchain runs
         run: |
           set -eux
@@ -69,17 +56,15 @@ jobs:
             ldd "$bin/clang" || true
             exit 1
           fi
-          head -2 /tmp/clang.txt
-          "$bin/ld" -v 2>&1 | head -2 || true
-          "$bin/ldid" -h 2>&1 | head -2 || true
+          head -1 /tmp/clang.txt
 
       - name: iOS 9.3 SDK
         run: |
           set -eux
-          git clone --depth 1 https://github.com/theos/sdks.git "$HOME/theos-sdks"
+          git clone -q --depth 1 https://github.com/theos/sdks.git "$HOME/theos-sdks" > /dev/null 2>&1
           mkdir -p "$THEOS/sdks"
           cp -R "$HOME/theos-sdks/iPhoneOS9.3.sdk" "$THEOS/sdks/"
-          ls "$THEOS/sdks"
+          test -d "$THEOS/sdks/iPhoneOS9.3.sdk/System/Library/Frameworks/UIKit.framework"
 
       # The stub SDK has no armv7 slice of a handful of the libraries libSystem
       # re-exports, so the link fails on /usr/lib/system/liblaunch.dylib. Empty
@@ -96,11 +81,12 @@ jobs:
           cd ios
           make package FINALPACKAGE=1 > /tmp/build.log 2>&1 || {
             echo "---- build failed ----"
-            grep -nE 'error:|ld: |Undefined|terminate|assert' /tmp/build.log | head -40
-            tail -40 /tmp/build.log
+            grep -vE 'building for iOS, but linking in .tbd' /tmp/build.log | head -25
+            echo "---- last lines ----"
+            grep -vE 'building for iOS, but linking in .tbd' /tmp/build.log | tail -25
             exit 1
           }
-          tail -6 /tmp/build.log
+          grep -vE 'building for iOS, but linking in .tbd' /tmp/build.log | tail -4
           ls -l packages Panels.ipa
 
       - name: Check the package
