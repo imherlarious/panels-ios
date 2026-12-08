@@ -1,0 +1,10 @@
+Package: com.panels.readerapp
+Name: Panels
+Version: 2.0.0
+Architecture: iphoneos-arm
+Description: Comic and PDF reader for iOS 9, reading the books on the iPad itself
+ (Documents/Panels and iCloud Drive) with no server, no network and no computer.
+Maintainer: Panels <panels@example.com>
+Author: Panels
+Section: Multimedia
+Depends: firmware (>= 9.0)

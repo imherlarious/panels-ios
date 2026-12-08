@@ -1,0 +1,76 @@
+name: Panels iOS
+
+# A 32-bit iOS 9 app cannot be built on a Linux box: it needs clang targeting
+# armv7-apple-ios, the iPhoneOS SDK, and ldid for signing. All three are on a
+# macOS runner, so the build happens here and the artifacts come back.
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-13
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          set -eux
+          brew install ldid xz
+          xcodebuild -version
+          clang --version | head -2
+
+      - name: Theos
+        run: |
+          set -eux
+          git clone --depth 1 --recursive https://github.com/theos/theos.git "$HOME/theos"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: iOS 9.3 SDK
+        run: |
+          set -eux
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$HOME/theos-sdks"
+          git -C "$HOME/theos-sdks" sparse-checkout set iPhoneOS9.3.sdk
+          mkdir -p "$HOME/theos/sdks"
+          cp -R "$HOME/theos-sdks/iPhoneOS9.3.sdk" "$HOME/theos/sdks/"
+          ls "$HOME/theos/sdks"
+
+      # The web client is embedded before make reads the Makefile, so the source
+      # wildcard sees WebAssets.m on the first build.
+      - name: Embed the web client
+        run: |
+          set -eux
+          cd ios
+          python3 tools/embed_web.py ../web/public Panels/WebAssets.m
+          wc -c Panels/WebAssets.m
+
+      - name: Build the app and the .deb
+        run: |
+          set -eux
+          cd ios
+          chmod +x layout/DEBIAN/postinst
+          make package FINALPACKAGE=1
+          ls -l packages
+          find .theos/_/Applications -maxdepth 2
+
+      - name: Pack the .ipa
+        run: |
+          set -eux
+          cd ios
+          rm -rf .theos/ipa
+          mkdir -p .theos/ipa/Payload
+          cp -R .theos/_/Applications/Panels.app .theos/ipa/Payload/
+          (cd .theos/ipa && zip -qry ../Panels.ipa Payload)
+          cp .theos/Panels.ipa Panels.ipa
+          ls -l Panels.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Panels-ios
+          path: |
+            ios/Panels.ipa
+            ios/packages/*.deb
+          if-no-files-found: error

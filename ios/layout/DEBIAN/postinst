@@ -1,0 +1,11 @@
+#!/bin/sh
+# Panels is a normal app in /Applications; SpringBoard has to be told it is
+# there. Both commands are best-effort: the app works after a respring even if
+# this script found nothing to run.
+if [ -x /usr/bin/uicache ]; then
+    /usr/bin/uicache -p /Applications/Panels.app >/dev/null 2>&1 || /usr/bin/uicache -a >/dev/null 2>&1
+fi
+if command -v killall >/dev/null 2>&1; then
+    killall -9 SpringBoard >/dev/null 2>&1
+fi
+exit 0
